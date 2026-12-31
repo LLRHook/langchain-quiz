@@ -1,6 +1,10 @@
 __pycache__/
 *.py.new
 *.txt.new
+.pytest_cache/
+*.egg-info/
+build/
+dist/
 
 # Local agent context
 CLAUDE.md
