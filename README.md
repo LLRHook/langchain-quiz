@@ -117,6 +117,7 @@ python quiz.py article.txt --web --tavily-key tvly-YOUR_KEY --max-topics 3 --max
 | `--max-topics` | Cap web search topics (`1`–`5`) | `3` |
 | `--timeout` | HTTP timeout in seconds for Ollama requests | `120.0` |
 | `--cache-dir PATH` | Custom directory for content-addressed cache | `~/.cache/langchain-quiz` |
+| `--reuse` | Reuse the last quiz made from the same text and settings | off |
 | `--no-cache` | Bypass reading/writing local cache | off |
 | `-q, --quiet` | Suppress progress output on stderr | off |
 
@@ -125,7 +126,7 @@ python quiz.py article.txt --web --tavily-key tvly-YOUR_KEY --max-topics 3 --max
 - **Lazy LangChain imports:** CLI `--help`, `--dry-run`, `--from-quiz`, and exports run instantly without importing `langchain-ollama` or `langchain-tavily`.
 - **Bounded input & output:** Long documents are normalized and excerpted across start, middle, and end up to `--max-input-chars`; `ChatOllama` receives scaled `num_predict`, `num_ctx`, and `client_kwargs={"timeout": ...}`.
 - **Bounded concurrent web search:** `--web` caps topic-extraction input (4,000 chars), deduplicates & clamps topics, queries Tavily concurrently, deduplicates URLs, caps snippet/total context length, and strips hallucinated URLs not returned by Tavily.
-- **Content-addressed caching:** Repeated runs on identical bounded inputs reuse cached web search and quiz results locally (bounded to 100 entries, bypassable with `--no-cache`).
+- **Content-addressed caching:** Every run makes new questions. Add `--reuse` to get the last quiz for the same text and settings back without a model call; a message on stderr says when that happens. Web search results for the same text are reused automatically. The cache holds 100 entries and `--no-cache` turns it off.
 - **Validated schemas & clean I/O:** Rejects blank questions/options and duplicate choices, guards against empty quizzes, handles UTF-8 explicitly, and keeps `stdout` free of progress text.
 
 ## Running Offline Tests

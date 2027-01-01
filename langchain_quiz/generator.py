@@ -5,7 +5,7 @@ from __future__ import annotations
 import sys
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
-from typing import Any, Iterable
+from typing import Any, Callable, Iterable
 
 from langchain_quiz.cache import QuizCache
 from langchain_quiz.models import Quiz, TopicList
@@ -255,8 +255,15 @@ def generate_quiz(
     timeout: float = DEFAULT_TIMEOUT_SECONDS,
     allowed_urls: Iterable[str] | None = None,
     cache: QuizCache | None = None,
+    reuse_saved: bool = False,
+    status: Callable[[str], None] = lambda message: None,
 ) -> Quiz:
-    """Generate a validated, bounded multiple-choice quiz via ChatOllama."""
+    """Generate a validated, bounded multiple-choice quiz via ChatOllama.
+
+    Every call makes new questions. With `reuse_saved`, a quiz already in
+    `cache` for the same text and settings is returned instead. `status`
+    receives one line saying which of the two happened.
+    """
     bounded_web = web_context
     if bounded_web and max_web_chars > 0 and len(bounded_web) > max_web_chars:
         bounded_web, _ = bound_text(bounded_web, max_chars=max_web_chars)
@@ -278,10 +285,12 @@ def generate_quiz(
         "difficulty": difficulty,
         "temperature": round(temperature, 4),
     }
-    if cache is not None:
+    if cache is not None and reuse_saved:
         cached = cache.get("quiz", cache_payload)
         if cached is not None:
+            status("Reusing the saved quiz for this text. Run without --reuse for new questions.")
             return Quiz.model_validate(cached)
+    status(f"Generating {num_questions} questions with {model}...")
 
     ChatOllama, HumanMessage, SystemMessage = _import_chat_ollama()
 
@@ -313,6 +322,10 @@ def generate_quiz(
         quiz = quiz.sanitize_sources(())
 
     if cache is not None:
-        cache.set("quiz", cache_payload, quiz.model_dump())
+        try:
+            cache.set("quiz", cache_payload, quiz.model_dump())
+        except OSError as exc:
+            # The quiz is ready. Failing to keep a copy must not lose it.
+            status(f"Could not keep a copy of this quiz for --reuse: {exc}")
 
     return quiz

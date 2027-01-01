@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import sys
 import threading
 import time
@@ -9,6 +10,7 @@ import types
 from pathlib import Path
 
 from langchain_quiz.cache import QuizCache
+from langchain_quiz.cli import main
 from langchain_quiz.generator import generate_quiz, search_topics, search_topics_with_sources
 
 
@@ -188,11 +190,53 @@ def test_bounded_web_search_dedupes_runs_concurrently_and_filters_hallucinated_s
         timeout=45.0,
         allowed_urls=cached_search.urls,
         cache=cache,
+        reuse_saved=True,
     )
     assert cached_search.cache_hit is True
     assert cached_quiz.model_dump() == quiz.model_dump()
     assert len(state["invokes"]) == before_llm
     assert len(state["tavily_queries"]) == before_tavily
+
+
+def test_same_article_gets_a_new_quiz_unless_reuse_is_asked_for(
+    monkeypatch, tmp_path, capsys
+) -> None:
+    state = _install_fake_langchain(monkeypatch)
+    article = tmp_path / "article.txt"
+    article.write_text("James Webb Space Telescope infrared astronomy. " * 5, encoding="utf-8")
+    run = [str(article), "-n", "2", "--json", "--cache-dir", str(tmp_path / "cache")]
+
+    for expected_calls in (1, 2):
+        assert main(run) == 0
+        assert len(state["invokes"]) == expected_calls
+        assert "Generating 2 questions" in capsys.readouterr().err
+
+    assert main([*run, "--reuse"]) == 0
+    out, err = capsys.readouterr()
+    assert len(state["invokes"]) == 2
+    assert "Reusing the saved quiz" in err
+    assert "Generating" not in err
+    assert json.loads(out)["questions"][0]["question"] == "Question 1?"
+
+    # Nothing saved for these settings yet, so --reuse makes a quiz and says so.
+    assert main([*run, "--reuse", "-d", "hard"]) == 0
+    assert len(state["invokes"]) == 3
+    assert "Generating 2 questions" in capsys.readouterr().err
+
+
+def test_a_finished_quiz_survives_an_unwritable_cache(monkeypatch, tmp_path) -> None:
+    _install_fake_langchain(monkeypatch)
+    blocked = tmp_path / "file"
+    blocked.write_text("not a folder", encoding="utf-8")
+    messages: list[str] = []
+    quiz = generate_quiz(
+        "James Webb Space Telescope infrared astronomy " * 5,
+        num_questions=2,
+        cache=QuizCache(blocked / "cache"),
+        status=messages.append,
+    )
+    assert len(quiz.questions) == 2
+    assert "Could not keep a copy" in messages[-1]
 
 
 def test_search_topics_backward_compatible_return_type(monkeypatch) -> None:

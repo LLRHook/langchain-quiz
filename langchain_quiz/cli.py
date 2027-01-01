@@ -188,6 +188,11 @@ def build_parser() -> argparse.ArgumentParser:
         help="Directory for content-addressed quiz and search cache",
     )
     parser.add_argument(
+        "--reuse",
+        action="store_true",
+        help="Reuse the last quiz made from the same text and settings instead of making a new one",
+    )
+    parser.add_argument(
         "--no-cache",
         action="store_true",
         help="Disable reading and writing the local cache",
@@ -235,6 +240,8 @@ def _validate_args(parser: argparse.ArgumentParser, args: argparse.Namespace) ->
         parser.error(f"--max-topics must be between 1 and {HARD_MAX_TOPICS}")
     if args.timeout <= 0:
         parser.error("--timeout must be greater than 0")
+    if args.reuse and args.no_cache:
+        parser.error("--reuse needs the local cache. Remove --no-cache.")
 
 
 def _status(message: str, *, quiet: bool) -> None:
@@ -377,7 +384,6 @@ def _run(argv: Sequence[str] | None) -> int:
                 quiet=args.quiet,
             )
 
-        _status(f"Generating {args.num_questions} questions with {args.model}...", quiet=args.quiet)
         try:
             quiz = generate_quiz(
                 text=bounded_text,
@@ -392,6 +398,8 @@ def _run(argv: Sequence[str] | None) -> int:
                 timeout=args.timeout,
                 allowed_urls=allowed_urls,
                 cache=cache,
+                reuse_saved=args.reuse,
+                status=lambda message: _status(message, quiet=args.quiet),
             )
         except Exception as exc:
             print(f"Error: {exc}", file=sys.stderr)
