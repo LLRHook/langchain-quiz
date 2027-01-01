@@ -2,6 +2,23 @@
 
 A practical CLI and reusable study workflow that generates validated multiple-choice quizzes from text using LangChain and local LLMs via Ollama, with optional Tavily web enrichment, bounded prompts, content-addressed caching, and offline review/export.
 
+## Continue a daily review
+
+Use the same progress file here and in [QuizMe's offline review page](https://github.com/LLRHook/quizme). Python 3.11+ and Pydantic 2 are sufficient. Neither an account nor a model is needed. To try a two-day example with fixed local dates, run the following from this checkout.
+
+```bash
+python quiz.py review examples/beacons.json --status --as-of 2027-01-01
+python quiz.py review examples/beacons.json --out day-one.json --as-of 2027-01-01
+python quiz.py review day-one.json --out day-two.json --as-of 2027-01-02
+```
+
+Answer `A` and `B` in the first session. Only the second question returns tomorrow. Answer `C` then to schedule its next review for January 5. The first question returns January 4. Open `day-two.json` in QuizMe or use `langchain-quiz review day-two.json` after installing the package.
+
+- **Status** is the default. It prints counts and the next date as JSON without exposing question text. Omit `--as-of` for the local calendar day.
+- **Study** with `--out NEW.json`. The oldest due questions come first, followed by new ones. Use `--limit 1` through `--limit 100` to change the default round of ten. Finish the round to save. If you quit, or nothing is due, no file is created. Existing files are never overwritten.
+- **Return dates** use a simple rule. Misses return tomorrow. Correct answers advance the interval to 3, 7, 14, then 30 days. A miss resets the streak. Practice with `--study` for an extra round without changing these dates.
+- **Portability** uses a `quizme-review/v1` JSON file. Each reviewed question carries `seen`, `correct`, `streak`, `last` and `due` under `review`. Unseen questions have no record or a null one. Imported source links remain in the file. Keep the file private. Daily review accepts up to 10,000 questions and 16 MiB, with room needed for progress.
+
 ## Study a saved deck offline
 
 With Python 3.11+ and Pydantic 2 installed, try the two-question fictional deck from the checkout.

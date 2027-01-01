@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 import random
 from pathlib import Path
 from typing import Iterable
@@ -186,9 +185,8 @@ def save_quiz(quiz: Quiz, path: str | Path, *, exclusive: bool = False) -> Path:
 
 def load_quiz(path: str | Path, *, strict: bool = False) -> Quiz:
     """Load and validate a Quiz from a UTF-8 JSON file."""
-    raw = Path(path).read_text(encoding="utf-8")
-    data = json.loads(raw)
-    return Quiz.model_validate(data, strict=strict)
+    raw = Path(path).read_bytes().removeprefix(b"\xef\xbb\xbf")
+    return Quiz.model_validate_json(raw, strict=strict)
 
 
 def export_markdown(quiz: Quiz, *, include_answers: bool = True, title: str = "Study Quiz") -> str:

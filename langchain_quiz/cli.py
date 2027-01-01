@@ -45,6 +45,7 @@ from langchain_quiz.study import missed_quiz, run_interactive_quiz, save_study_r
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="langchain-quiz",
+        epilog="For daily recall and portable progress, use langchain-quiz review --help.",
         description="Study saved quizzes offline or generate multiple-choice quizzes with Ollama.",
     )
     parser.add_argument(
@@ -270,8 +271,12 @@ def main(argv: Sequence[str] | None = None) -> int:
 
 
 def _run(argv: Sequence[str] | None) -> int:
+    values = list(sys.argv[1:] if argv is None else argv)
+    if values[:1] == ["review"]:
+        from langchain_quiz.review import command
+        return command(values[1:])
     parser = build_parser()
-    args = parser.parse_args(argv)
+    args = parser.parse_args(values)
     _validate_args(parser, args)
     study = args.study is not None or args.save_missed is not None
     if study:
