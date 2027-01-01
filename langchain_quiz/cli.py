@@ -23,6 +23,7 @@ from langchain_quiz.models import (
     export_markdown,
     load_quiz,
     save_quiz,
+    write_output,
 )
 from langchain_quiz.preprocessing import (
     DEFAULT_MAX_INPUT_CHARS,
@@ -38,23 +39,34 @@ from langchain_quiz.preprocessing import (
     MIN_QUESTIONS,
     compute_prompt_plan,
 )
-from langchain_quiz.study import run_interactive_quiz, save_study_results
+from langchain_quiz.study import missed_quiz, run_interactive_quiz, save_study_results
 
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="langchain-quiz",
-        description="Generate and study multiple-choice quizzes from text using Ollama.",
+        description="Study saved quizzes offline or generate multiple-choice quizzes with Ollama.",
     )
     parser.add_argument(
         "input",
         nargs="?",
-        help="Text file to quiz on (reads stdin if omitted and --from-quiz is not set)",
+        help="Text file for generation (reads stdin if no file or saved deck is supplied)",
     )
-    parser.add_argument(
+    deck = parser.add_mutually_exclusive_group()
+    deck.add_argument(
         "--from-quiz",
         metavar="PATH",
         help="Load an existing quiz JSON file for offline study or export (no LLM calls)",
+    )
+    deck.add_argument(
+        "--study",
+        metavar="PATH",
+        help="Study a saved JSON deck offline, even with piped answers and exports",
+    )
+    parser.add_argument(
+        "--save-missed",
+        metavar="PATH",
+        help="Save first-round mistakes to a new deck after completing --study or --from-quiz",
     )
     parser.add_argument(
         "-m",
@@ -188,6 +200,27 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
+def _validate_study(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None:
+    if not (args.study or args.from_quiz):
+        parser.error("Offline study requires --study PATH or --from-quiz PATH")
+    if args.input is not None or args.web or args.dry_run or args.json:
+        parser.error("Offline study cannot be combined with input text, --web, --dry-run or --json")
+    outputs: set[Path] = set()
+    for value in (args.save_missed, args.save_results, args.save, args.export_md, args.export_anki):
+        if value is None:
+            continue
+        path = Path(value)
+        if path.exists() or path.is_symlink():
+            parser.error(f"Refusing to overwrite '{path}'. Choose a new output path.")
+        resolved = path.resolve()
+        parent = next((p for p in resolved.parents if p.exists()), None)
+        if parent is None or not parent.is_dir():
+            parser.error(f"Invalid output directory for '{path}'")
+        if any(resolved.is_relative_to(p) or p.is_relative_to(resolved) for p in outputs):
+            parser.error("Use a distinct file path for each study output")
+        outputs.add(resolved)
+
+
 def _validate_args(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None:
     if not (MIN_QUESTIONS <= args.num_questions <= MAX_QUESTIONS):
         parser.error(f"--num-questions must be between {MIN_QUESTIONS} and {MAX_QUESTIONS}")
@@ -223,20 +256,35 @@ def _read_source_text(parser: argparse.ArgumentParser, input_path: str | None) -
 
 
 def main(argv: Sequence[str] | None = None) -> int:
+    try:
+        return _run(argv)
+    except FileExistsError as exc:
+        print(f"Refusing to overwrite '{exc.filename}'. Choose a new output path.", file=sys.stderr)
+        return 1
+    except OSError as exc:
+        print(f"File error: {exc}", file=sys.stderr)
+        return 1
+    except KeyboardInterrupt:
+        print("\nInterrupted.", file=sys.stderr)
+        return 130
+
+
+def _run(argv: Sequence[str] | None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
     _validate_args(parser, args)
+    study = args.study is not None or args.save_missed is not None
+    if study:
+        _validate_study(parser, args)
+    deck_path = args.study or args.from_quiz
 
     # Path 1: Offline study/export from an existing quiz JSON.
-    if args.from_quiz:
+    if deck_path is not None:
         try:
-            quiz = load_quiz(args.from_quiz)
+            quiz = load_quiz(deck_path, strict=study)
         except Exception as exc:
-            print(f"Error loading quiz '{args.from_quiz}': {exc}", file=sys.stderr)
+            print(f"Error loading quiz '{deck_path}': {exc}", file=sys.stderr)
             return 1
-
-        if args.shuffle:
-            quiz = quiz.shuffled(seed=args.seed)
     else:
         raw_text = _read_source_text(parser, args.input)
         system_prompt = WEB_ENHANCED_SYSTEM_PROMPT if args.web else SYSTEM_PROMPT
@@ -344,22 +392,19 @@ def main(argv: Sequence[str] | None = None) -> int:
             print(f"Error: {exc}", file=sys.stderr)
             return 1
 
-        if args.shuffle:
-            quiz = quiz.shuffled(seed=args.seed)
+    # Keep one displayed order for scoring, exports, and review deck indices.
+    if args.shuffle:
+        quiz = quiz.shuffled(seed=args.seed)
 
     # Optional persistence & study exports.
     if args.save:
-        save_quiz(quiz, args.save)
+        save_quiz(quiz, args.save, exclusive=study)
         _status(f"Saved quiz JSON to {args.save}", quiet=args.quiet)
     if args.export_md:
-        target = Path(args.export_md)
-        target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_text(export_markdown(quiz), encoding="utf-8")
+        write_output(args.export_md, export_markdown(quiz), exclusive=study)
         _status(f"Exported Markdown study sheet to {args.export_md}", quiet=args.quiet)
     if args.export_anki:
-        target = Path(args.export_anki)
-        target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_text(export_anki_tsv(quiz), encoding="utf-8")
+        write_output(args.export_anki, export_anki_tsv(quiz), exclusive=study)
         _status(f"Exported Anki TSV deck to {args.export_anki}", quiet=args.quiet)
 
     if args.json:
@@ -367,7 +412,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         return 0
 
     # If user only asked for export/save in non-interactive pipe without a tty, skip prompt cleanly.
-    if (args.save or args.export_md or args.export_anki) and not sys.stdin.isatty():
+    if not study and (args.save or args.export_md or args.export_anki) and not sys.stdin.isatty():
         return 0
 
     session_result = run_interactive_quiz(
@@ -376,8 +421,21 @@ def main(argv: Sequence[str] | None = None) -> int:
         retry_missed=args.retry_missed,
     )
     if args.save_results:
-        save_study_results(session_result, args.save_results)
+        save_study_results(session_result, args.save_results, exclusive=study)
         _status(f"Saved study results to {args.save_results}", quiet=args.quiet)
+    if study and not session_result.completed:
+        print("Study interrupted. No review deck written.", file=sys.stderr)
+        return 1
+    if args.save_missed:
+        review = missed_quiz(quiz, session_result)
+        if review is None:
+            _status("No missed questions. No deck written.", quiet=args.quiet)
+        else:
+            save_quiz(review, args.save_missed, exclusive=True)
+            _status(
+                f"Saved {len(review.questions)} missed question(s) to {args.save_missed}",
+                quiet=args.quiet,
+            )
     return 0
 
 

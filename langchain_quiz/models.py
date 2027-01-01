@@ -163,19 +163,32 @@ class StudySessionResult(BaseModel):
         return round(self.final_correct / self.total_questions * 100)
 
 
-def save_quiz(quiz: Quiz, path: str | Path) -> Path:
-    """Write a Quiz to disk as formatted UTF-8 JSON."""
+def write_output(path: str | Path, text: str, *, exclusive: bool) -> Path:
+    """Create a new study output or use the legacy export's replace behavior."""
     target = Path(path)
     target.parent.mkdir(parents=True, exist_ok=True)
-    target.write_text(json.dumps(quiz.model_dump(), indent=2) + "\n", encoding="utf-8")
+    # Exclusive open protects even if a file appeared while the user was answering.
+    stream = target.open("x" if exclusive else "w", encoding="utf-8")
+    try:
+        with stream:
+            stream.write(text)
+    except (OSError, KeyboardInterrupt):
+        if exclusive:
+            target.unlink(missing_ok=True)
+        raise
     return target
 
 
-def load_quiz(path: str | Path) -> Quiz:
+def save_quiz(quiz: Quiz, path: str | Path, *, exclusive: bool = False) -> Path:
+    """Write a Quiz to disk as formatted UTF-8 JSON."""
+    return write_output(path, quiz.model_dump_json(indent=2) + "\n", exclusive=exclusive)
+
+
+def load_quiz(path: str | Path, *, strict: bool = False) -> Quiz:
     """Load and validate a Quiz from a UTF-8 JSON file."""
     raw = Path(path).read_text(encoding="utf-8")
     data = json.loads(raw)
-    return Quiz.model_validate(data)
+    return Quiz.model_validate(data, strict=strict)
 
 
 def export_markdown(quiz: Quiz, *, include_answers: bool = True, title: str = "Study Quiz") -> str:

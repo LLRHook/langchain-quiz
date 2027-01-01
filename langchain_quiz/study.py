@@ -2,12 +2,11 @@
 
 from __future__ import annotations
 
-import json
 import sys
 from pathlib import Path
 from typing import Callable, TextIO
 
-from langchain_quiz.models import OPTION_LETTERS, Quiz, StudyAttempt, StudySessionResult
+from langchain_quiz.models import OPTION_LETTERS, Quiz, StudyAttempt, StudySessionResult, write_output
 
 _DIGIT_TO_LETTER = {"1": "A", "2": "B", "3": "C", "4": "D"}
 
@@ -19,6 +18,18 @@ def _parse_choice(raw: str) -> str | None:
     if cleaned in OPTION_LETTERS:
         return cleaned
     return _DIGIT_TO_LETTER.get(cleaned)
+
+
+def missed_quiz(quiz: Quiz, result: StudySessionResult) -> Quiz | None:
+    """Keep first-pass mistakes from the displayed deck, even after successful retries."""
+    if not result.completed:
+        return None
+    questions = [
+        quiz.questions[attempt.question_index]
+        for attempt in result.attempts
+        if attempt.round_number == 1 and not attempt.is_correct
+    ]
+    return Quiz(questions=questions) if questions else None
 
 
 def run_interactive_quiz(
@@ -47,7 +58,8 @@ def run_interactive_quiz(
         )
 
     print(f"\n{'=' * 50}", file=out)
-    print(f"  Quiz: {total} questions (enter A-D, 1-4, or Q to quit)", file=out)
+    noun = "question" if total == 1 else "questions"
+    print(f"  Quiz: {total} {noun} (enter A-D, 1-4, or Q to quit)", file=out)
     print(f"{'=' * 50}\n", file=out)
 
     attempts: list[StudyAttempt] = []
@@ -144,13 +156,14 @@ def run_interactive_quiz(
         round_number += 1
 
     final_correct = len(mastered)
-    missed_final = [idx for idx in range(total) if idx not in mastered]
+    # An interrupted first pass may leave questions that were never attempted.
+    missed_final = [idx for idx in range(answered_initial) if idx not in mastered]
     result = StudySessionResult(
         total_questions=total,
         answered=answered_initial,
         initial_correct=initial_correct,
         final_correct=final_correct,
-        rounds_completed=round_number if attempts else 0,
+        rounds_completed=round_number - int(aborted),
         completed=not aborted,
         missed_indices=missed_final,
         attempts=attempts,
@@ -171,9 +184,8 @@ def run_interactive_quiz(
     return result
 
 
-def save_study_results(result: StudySessionResult, path: str | Path) -> Path:
+def save_study_results(
+    result: StudySessionResult, path: str | Path, *, exclusive: bool = False
+) -> Path:
     """Persist interactive study session results as UTF-8 JSON."""
-    target = Path(path)
-    target.parent.mkdir(parents=True, exist_ok=True)
-    target.write_text(json.dumps(result.model_dump(), indent=2) + "\n", encoding="utf-8")
-    return target
+    return write_output(path, result.model_dump_json(indent=2) + "\n", exclusive=exclusive)

@@ -2,7 +2,30 @@
 
 A practical CLI and reusable study workflow that generates validated multiple-choice quizzes from text using LangChain and local LLMs via Ollama, with optional Tavily web enrichment, bounded prompts, content-addressed caching, and offline review/export.
 
-## Quick Start
+## Study a saved deck offline
+
+With Python 3.11+ and Pydantic 2 installed, try the two-question fictional deck from the checkout.
+
+```bash
+python quiz.py --study examples/beacons.json --save-missed review.json
+```
+
+Enter `A` and then `B` to get one right and one wrong. The CLI saves just the second question in `review.json`. Open that file in a new session and try it until you get it right.
+
+```bash
+python quiz.py --study review.json --retry-missed
+```
+
+Use any saved [QuizMe JSON deck](#json-output-format), including a single question. Each question needs four distinct options, a zero-based integer `correct_index`, and an explanation. The `sources` list is optional. Study reads answers from the terminal or one per line on stdin. It uses no provider, network, account, or cache and writes only the files you request.
+
+- Answer with `A`–`D` or `1`–`4`. Invalid answers prompt again without affecting the score.
+- `--save-missed PATH` keeps each first-round mistake once, even if you correct it with `--retry-missed`. A perfect first round creates no review file. Choose a new path each time. Study refuses existing files before the first prompt, including an earlier review deck.
+- `--shuffle --seed 42` shuffles questions and options. Saved decks use the displayed order with the correct answer index adjusted. Add `--save-results PATH` for a separate score and attempt log. Its `missed_indices` reflect the final round.
+- `Q`, end of input, or Ctrl+C at the prompt ends study with a nonzero exit and skips the review deck. A requested results log records the incomplete session and excludes unanswered questions from misses. Requested full-deck exports are written before study starts.
+
+`--from-quiz PATH --save-missed FILE` also starts an offline session. Use `--from-quiz PATH --json` for noninteractive JSON output. Explicit study accepts `--save`, Markdown and Anki exports alongside piped answers and rejects generation input, `--web`, `--dry-run`, and `--json`.
+
+## Generate a new deck
 
 ```bash
 pip install -r requirements.txt
@@ -60,7 +83,9 @@ python quiz.py article.txt --web --tavily-key tvly-YOUR_KEY --max-topics 3 --max
 | `-t, --temperature` | LLM sampling temperature (`0.0`–`2.0`) | `0.7` |
 | `--json` | Output pure JSON to stdout (logs go to stderr) | off |
 | `--dry-run` | Show normalized input & token/context bounds without calling Ollama/Tavily | off |
+| `--study PATH` | Start an offline session from a saved JSON deck | - |
 | `--from-quiz PATH` | Load a saved quiz JSON for offline study/export | - |
+| `--save-missed PATH` | Save first-round mistakes as a new deck after completing study | - |
 | `--save PATH` | Save quiz JSON to disk | - |
 | `--export-md PATH` | Export Markdown study worksheet + answer key | - |
 | `--export-anki PATH` | Export Anki-importable `Front<TAB>Back` TSV flashcards | - |
