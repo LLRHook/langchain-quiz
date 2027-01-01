@@ -239,6 +239,34 @@ def test_a_finished_quiz_survives_an_unwritable_cache(monkeypatch, tmp_path) -> 
     assert "Could not keep a copy" in messages[-1]
 
 
+def test_web_results_survive_an_unwritable_cache(monkeypatch, tmp_path, capsys) -> None:
+    _install_fake_langchain(monkeypatch)
+    blocked = tmp_path / "file"
+    blocked.write_text("not a folder", encoding="utf-8")
+    result = search_topics_with_sources(
+        "James Webb Space Telescope " * 5, "synthetic-key", cache=QuizCache(blocked / "cache")
+    )
+    assert "https://example.com/1" in result.urls
+    assert "could not save the web results" in capsys.readouterr().err
+
+
+def test_a_failed_web_search_is_tried_again_on_the_next_run(monkeypatch, tmp_path) -> None:
+    _install_fake_langchain(monkeypatch)
+    search_class = sys.modules["langchain_tavily"].TavilySearch
+    working = search_class.invoke
+    run = {"cache": QuizCache(tmp_path / "cache"), "tavily_api_key": "synthetic-key"}
+    text = "James Webb Space Telescope " * 5
+
+    def outage(self, payload):
+        raise RuntimeError("temporary outage")
+
+    monkeypatch.setattr(search_class, "invoke", outage)
+    assert search_topics_with_sources(text, **run).context == ""
+    monkeypatch.setattr(search_class, "invoke", working)
+    assert search_topics_with_sources(text, **run).context
+    assert search_topics_with_sources(text, **run).cache_hit is True
+
+
 def test_search_topics_backward_compatible_return_type(monkeypatch) -> None:
     _install_fake_langchain(monkeypatch)
     context = search_topics("James Webb Space Telescope infrared astronomy " * 5, "synthetic-key")

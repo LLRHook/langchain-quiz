@@ -166,8 +166,6 @@ def search_topics_with_sources(
 
     if not topics:
         result = WebSearchResult(context="", urls=[], topics=[], search_calls=0, cache_hit=False)
-        if cache is not None:
-            cache.set("web_search", cache_payload, {"context": "", "urls": [], "topics": []})
         return result
 
     def _query_one(topic: str) -> list[dict[str, Any]]:
@@ -204,12 +202,18 @@ def search_topics_with_sources(
         search_calls=len(topics),
         cache_hit=False,
     )
-    if cache is not None:
-        cache.set(
-            "web_search",
-            cache_payload,
-            {"context": context, "urls": verified_urls, "topics": topics},
-        )
+    # An empty result may only mean that the search service was down. Keeping it
+    # would hide web results for this text from then on.
+    if cache is not None and context:
+        try:
+            cache.set(
+                "web_search",
+                cache_payload,
+                {"context": context, "urls": verified_urls, "topics": topics},
+            )
+        except OSError as exc:
+            # The results are ready. Failing to keep a copy must not lose them.
+            print(f"  Warning: could not save the web results: {exc}", file=sys.stderr)
     return result
 
 
