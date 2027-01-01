@@ -1,0 +1,17 @@
+{
+  "questions": [
+    {
+      "question": "Which beacon marks Nebu?",
+      "options": ["Sky", "Pine", "Lake", "Dune"],
+      "correct_index": 0,
+      "explanation": "Nebu uses the Sky beacon."
+    },
+    {
+      "question": "Where does Luma dock?",
+      "options": ["Beryl", "Orchid", "Café", "Reed"],
+      "correct_index": 2,
+      "explanation": "Luma docks at Café.",
+      "sources": ["https://luma.invalid/map"]
+    }
+  ]
+}
